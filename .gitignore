@@ -1,0 +1,6 @@
+build/
+*.log
+*.jks
+*.keystore
+local.properties
+.idea/
