@@ -26,6 +26,7 @@ public class ModuleEntry extends XposedModule {
     private static final String SYSUI = "com.android.systemui";
     private static final String PLUGIN_PKG = "com.vivo.systemuiplugin";
     private static final String SETTINGS_PKG = "com.android.settings";
+    private static final String ASSISTANT_PKG = "com.vivo.assistant";
     private static final String PLUGIN_APK = "SystemUIPlugin";
 
     private String processName = "";
@@ -66,6 +67,8 @@ public class ModuleEntry extends XposedModule {
             } else if (SYSUI.equals(pkg) && SYSUI.equals(processName)) {
                 systemUiLoader = param.getDefaultClassLoader();
                 installPluginDexHook();
+            } else if (ASSISTANT_PKG.equals(pkg)) {
+                LiveWhitelist.installAssistant(this, param.getDefaultClassLoader());
             }
         } catch (Throwable t) {
             error("onPackageLoaded failed", t);
@@ -80,6 +83,10 @@ public class ModuleEntry extends XposedModule {
             ClassLoader cl = param.getClassLoader();
             if (PLUGIN_PKG.equals(pkg)) {
                 onPluginLoader(cl);
+                return;
+            }
+            if (ASSISTANT_PKG.equals(pkg)) {
+                LiveWhitelist.installAssistant(this, cl);
                 return;
             }
             if (!param.isFirstPackage()) return;

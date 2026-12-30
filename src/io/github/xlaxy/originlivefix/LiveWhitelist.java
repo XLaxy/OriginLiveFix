@@ -44,7 +44,19 @@ final class LiveWhitelist {
     private static final Set<Method> HOOKED_WHITELIST = new HashSet<>();
     private static final Set<Method> HOOKED_CONVERSION = new HashSet<>();
     private static final Set<Method> HOOKED_STYLE = new HashSet<>();
+    private static final Set<Method> HOOKED_ASSISTANT = new HashSet<>();
     private static volatile XposedModule sModule;
+
+    /**
+     * 原子通知设置页（com.vivo.assistant）的“应用提醒”列表从
+     * Settings.Secure.liveupdate_whitelist_pkgs 读取白名单。
+     * 这里仅在该进程读取白名单时补充 Bugaoshan 的 release/debug 包名，
+     * 不改系统设置、不遍历其它应用；未安装的包会被页面自身的 installed 过滤忽略。
+     */
+    private static final String[] ASSISTANT_INJECT_PACKAGES = {
+            "io.github.the_brotherhood_of_scu.bugaoshan",
+            "io.github.the_brotherhood_of_scu.bugaoshan.debug"
+    };
 
     private LiveWhitelist() {
     }
@@ -87,6 +99,48 @@ final class LiveWhitelist {
         hookWhitelist(module, cl, "settings-utils",
                 "com.vivo.systemui.statusbar.notification.settings.utils.VIvoNotificationSettingUtils",
                 "isInLiveUpdateWhitelist");
+    }
+
+    /**
+     * 仅让已安装的 Bugaoshan 出现在原子通知设置页的“应用提醒”列表。
+     *
+     * 页面读取白名单的类为 com.vivo.cardplugin.obfuscated.us2（LiveUpdateWhitelistReader），
+     * 方法 a() 返回 Set&lt;String&gt;。Hook 只在该返回值上追加包名，不修改全局设置，
+     * 也不影响其它进程或其它应用。
+     */
+    static void installAssistant(XposedModule module, ClassLoader cl) {
+        if (module == null || cl == null) return;
+        sModule = module;
+        try {
+            Class<?> reader = Class.forName(
+                    "com.vivo.cardplugin.obfuscated.us2", false, cl);
+            Method target = findMethod(reader, "a");
+            if (target == null || target.getParameterCount() != 0
+                    || !Set.class.isAssignableFrom(target.getReturnType())) {
+                warn("assistant reader missing: us2.a()", null);
+                return;
+            }
+            synchronized (HOOKED_ASSISTANT) {
+                if (HOOKED_ASSISTANT.contains(target)) return;
+                module.hook(target).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    Object original = chain.proceed();
+                    Set<String> merged = new HashSet<>();
+                    if (original instanceof Set) {
+                        for (Object item : (Set<?>) original) {
+                            if (item instanceof String) merged.add((String) item);
+                        }
+                    }
+                    for (String pkg : ASSISTANT_INJECT_PACKAGES) {
+                        merged.add(pkg);
+                    }
+                    return merged;
+                });
+                HOOKED_ASSISTANT.add(target);
+            }
+            info("assistant hook installed: us2.a() inject Bugaoshan");
+        } catch (Throwable t) {
+            warn("assistant hook unavailable: us2.a()", t);
+        }
     }
 
     /**
