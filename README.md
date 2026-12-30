@@ -27,9 +27,25 @@ OriginOS 7 实况通知白名单解锁 —— 最小 LSPosed 模块。
 | `com.vivo.systemuiplugin`（主进程与 `:island`）、`com.android.systemui` | `com.vivo.systemuiplugin.common.whitelist.LiveUpdateWhitelistHelper.isInWhitelist(String)`，失败时回退 `VivoSuperXNotificationPolicy.isInLiveUpdateWhitelist(String)` |
 | `com.vivo.systemuiplugin` / 设置进程 | `com.vivo.systemui.statusbar.notification.settings.utils.VIvoNotificationSettingUtils.isInLiveUpdateWhitelist(String)`（让「显示实时活动」开关可用） |
 | SystemUI 插件 | 兜底：`SuperXUtils.shouldLiveUpdateConvertToIsland`、`SuperXTemplateUtils.isLiveNotification`（部分版本直接读白名单缓存） |
+| SystemUI 插件 | `SuperXTemplateUtils.isPromotedCustomStyle(StatusBarNotification)`（见下） |
 
 对除 `android` / `com.android.systemui` / `com.vivo.systemuiplugin` 等系统核心包之外的包返回 `true`。
 若方法不存在或签名不符，模块会记录日志并跳过，不影响原系统行为。
+
+### 为什么还要 Hook `isPromotedCustomStyle`
+
+OriginOS 7 国内版的 `SuperXUtils.shouldLiveUpdateConvertToIsland()` 要求
+`hasPromotableCharacteristics() && isPromotedCustomStyle() && 白名单 && isPromotedOngoing()`。
+其中 `isPromotedCustomStyle()` 只接受 `ProgressStyle`、`MetricStyle` 或无样式，
+**不接受 `BigTextStyle`**。Bugaoshan v2.6.0 用的是 `BigTextStyle`：
+system_server 会正常给它打上 `PROMOTED_ONGOING`，但转换判定仍为 false，表现为“只有通知、不上岛”。
+
+模块对“已被系统提升（`isPromotedOngoing()`）且具备 promotable 特性”的白名单应用补充放行
+`isPromotedCustomStyle()`，让 `BigTextStyle` 的实况通知由系统 `OngoingStyleHandler` 渲染
+（左侧小图标 + 右侧 `shortCriticalText`，点击打开原通知的 contentIntent）。
+未提升的普通 `BigTextStyle` 通知不受影响。
+
+完整的 OriginOS 7 实况通知字段与布局规范见 [docs/OriginOS7-notification-spec.md](docs/OriginOS7-notification-spec.md)。
 
 ## 要求
 
@@ -40,7 +56,11 @@ OriginOS 7 实况通知白名单解锁 —— 最小 LSPosed 模块。
 ## 安装
 
 1. 下载 [Releases](https://github.com/XLaxy/OriginLiveFix/releases) 中的 APK（或自行构建）。
-2. `adb install -r OriginLiveFix.apk`。
+2. 仅安装到主用户 0（多用户/分身设备务必带 `--user 0`，不要省略）：
+   ```sh
+   adb install --user 0 -r OriginLiveFix.apk
+   # 或：adb push OriginLiveFix.apk /data/local/tmp/ && adb shell su -c 'pm install -r --user 0 /data/local/tmp/OriginLiveFix.apk'
+   ```
 3. 打开 LSPosed → 模块 → 启用 **OriginLiveFix**，作用域勾选：
    - `system`（系统框架）
    - `com.android.systemui`（系统界面）
@@ -78,6 +98,9 @@ adb shell dumpsys notification --noredact | grep -A30 bugaoshan | grep -iE "flag
 
 # 查看 appop / 权限状态
 adb shell appops get io.github.the_brotherhood_of_scu.bugaoshan POST_PROMOTED_NOTIFICATIONS
+
+# 模块的 Hook 日志（LSPosed 日志）
+adb shell su -c 'L=$(ls -t /data/adb/lspd/log/modules_*.log | head -1); grep OriginLiveFix $L | tail -30'
 ```
 
 ## 构建
@@ -99,6 +122,10 @@ ANDROID_HOME=/path/to/Android/Sdk ./build.sh
 - 实机验证环境：vivo X Fold5（V2436A，OriginOS 7，`PD2436_A_17.2.13.20.W10`，Android 17）。
   其他 OriginOS 7 机型/版本未验证。
 - 如遇 SystemUI 异常：在 LSPosed 中停用本模块并重启 SystemUI / 手机。
+- **多用户设备注意**：裸 `adb install` 可能按 USER_ALL 安装进 XSpace（用户 666）和应用分身（用户 999）。
+  本模块只需主用户 0；升级/安装后请确认 `dumpsys package io.github.xlaxy.originlivefix` 中
+  `User 666` / `User 999` 为 `installed=false`。本版本更新后如发现误装，可执行
+  `pm uninstall --user 666 io.github.xlaxy.originlivefix`、`pm uninstall --user 999 io.github.xlaxy.originlivefix`。
 
 ## 许可
 

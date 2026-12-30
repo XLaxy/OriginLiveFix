@@ -43,6 +43,8 @@ final class LiveWhitelist {
 
     private static final Set<Method> HOOKED_WHITELIST = new HashSet<>();
     private static final Set<Method> HOOKED_CONVERSION = new HashSet<>();
+    private static final Set<Method> HOOKED_STYLE = new HashSet<>();
+    private static volatile XposedModule sModule;
 
     private LiveWhitelist() {
     }
@@ -54,6 +56,7 @@ final class LiveWhitelist {
     }
 
     static void installSystemServer(XposedModule module, ClassLoader cl) {
+        sModule = module;
         hookWhitelist(module, cl, "system_server",
                 "com.android.server.notification.VivoNotificationManagerServiceImpl",
                 "isInLiveupdateWhiteList");
@@ -61,6 +64,7 @@ final class LiveWhitelist {
 
     static void installPlugin(XposedModule module, ClassLoader cl) {
         if (cl == null) return;
+        sModule = module;
         boolean helper = hookWhitelist(module, cl, "plugin-helper",
                 "com.vivo.systemuiplugin.common.whitelist.LiveUpdateWhitelistHelper",
                 "isInWhitelist");
@@ -75,12 +79,76 @@ final class LiveWhitelist {
         hookConversion(module, cl,
                 "com.vivo.notification.template.v2.SuperXTemplateUtils",
                 "isLiveNotification");
+        hookPromotedCustomStyle(module, cl);
     }
 
     static void installSettings(XposedModule module, ClassLoader cl) {
+        sModule = module;
         hookWhitelist(module, cl, "settings-utils",
                 "com.vivo.systemui.statusbar.notification.settings.utils.VIvoNotificationSettingUtils",
                 "isInLiveUpdateWhitelist");
+    }
+
+    /**
+     * OriginOS 7 国内版在 SuperXUtils.shouldLiveUpdateConvertToIsland() 中除了实况白名单外，
+     * 还要求 SuperXTemplateUtils.isPromotedCustomStyle(sbn) 为 true；该方法只接受
+     * ProgressStyle / MetricStyle / 无样式，Bugaoshan 使用的 BigTextStyle 会被拒。
+     *
+     * 这里仅对已实际被系统提升（isPromotedOngoing）且具备 promotable 特性的通知补充放行，
+     * 不影响普通 BigTextStyle 通知；配合上面的白名单 Hook，可让 BigTextStyle 的实况通知
+     * 走系统 OngoingStyleHandler 上岛（左图标 + shortCriticalText）。
+     */
+    private static void hookPromotedCustomStyle(XposedModule module, ClassLoader cl) {
+        if (module == null || cl == null) return;
+        try {
+            Class<?> template = Class.forName(
+                    "com.vivo.notification.template.v2.SuperXTemplateUtils", false, cl);
+            Class<?> sbn = Class.forName(
+                    "android.service.notification.StatusBarNotification", false, cl);
+            Class<?> notification = Class.forName("android.app.Notification", false, cl);
+            Method target = findMethod(template, "isPromotedCustomStyle", sbn);
+            Method getNotification = findMethod(sbn, "getNotification");
+            Method getPackage = findMethod(sbn, "getPackageName");
+            Method promotable = findMethod(notification, "hasPromotableCharacteristics");
+            Method ongoing = findMethod(notification, "isPromotedOngoing");
+            if (target == null || getNotification == null || getPackage == null
+                    || promotable == null || ongoing == null) {
+                warn("style gate missing: SuperXTemplateUtils.isPromotedCustomStyle", null);
+                return;
+            }
+            if (!Modifier.isStatic(target.getModifiers())
+                    || (target.getReturnType() != boolean.class
+                    && target.getReturnType() != Boolean.class)) {
+                warn("style gate signature unexpected: " + target, null);
+                return;
+            }
+            synchronized (HOOKED_STYLE) {
+                if (HOOKED_STYLE.contains(target)) return;
+                module.hook(target).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    Object original = chain.proceed();
+                    if (Boolean.TRUE.equals(original)) return original;
+                    try {
+                        Object item = chain.getArg(0);
+                        if (!sbn.isInstance(item)) return original;
+                        String pkg = (String) getPackage.invoke(item);
+                        if (!shouldAllow(pkg)) return original;
+                        Object n = getNotification.invoke(item);
+                        if (notification.isInstance(n)
+                                && Boolean.TRUE.equals(promotable.invoke(n))
+                                && Boolean.TRUE.equals(ongoing.invoke(n))) {
+                            return Boolean.TRUE;
+                        }
+                    } catch (Throwable ignored) {
+                        // 保持原结果
+                    }
+                    return original;
+                });
+                HOOKED_STYLE.add(target);
+            }
+            info("style hook installed: SuperXTemplateUtils.isPromotedCustomStyle");
+        } catch (Throwable t) {
+            warn("style hook unavailable: SuperXTemplateUtils.isPromotedCustomStyle", t);
+        }
     }
 
     private static boolean hookWhitelist(XposedModule module, ClassLoader cl, String role,
@@ -209,10 +277,25 @@ final class LiveWhitelist {
 
     private static void info(String msg) {
         Log.i(TAG, msg);
+        XposedModule module = sModule;
+        if (module != null) {
+            try {
+                module.log(Log.INFO, TAG, msg);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static void warn(String msg, Throwable t) {
         if (t == null) Log.w(TAG, msg);
         else Log.w(TAG, msg, t);
+        XposedModule module = sModule;
+        if (module != null) {
+            try {
+                if (t == null) module.log(Log.WARN, TAG, msg);
+                else module.log(Log.WARN, TAG, msg, t);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 }
