@@ -2,9 +2,12 @@
 
 OriginOS 7 实况通知白名单解锁 —— 最小 LSPosed 模块。
 
-它只做一件事：让国产版 OriginOS 7 的 Android 16 实况通知（Live Updates / Promoted Ongoing）
+它做两件紧密相关的小事：让国产版 OriginOS 7 的 Android 16 实况通知（Live Updates / Promoted Ongoing）
 白名单判定对第三方应用放行，使 **[Bugaoshan](https://github.com/The-Brotherhood-of-SCU/Bugaoshan)**
-这类已经按原生规范发出实况通知、但不在 vivo 白名单里的应用，能够走原生通道上原子岛。
+这类已经按原生规范发出实况通知、但不在 vivo 白名单里的应用，能够走原生通道上原子岛；
+同时只在 `com.vivo.assistant` 中 Hook 白名单读取方法，把已安装的 Bugaoshan release/debug
+包名补进「设置 → 原子通知 → 应用提醒」列表，让用户可以从系统页面进入「显示实时活动」开关。
+若 release 与 debug 同时安装，列表会出现两条同名「不高山上」入口，这是预期现象。
 
 > 不包含 UI、设置页、联网、普通通知上岛、媒体/歌词解锁等功能；无 `POST_PROMOTED_NOTIFICATIONS`
 > 权限或未发出 promoted ongoing 通知的应用不会因此上岛。
@@ -26,6 +29,7 @@ OriginOS 7 实况通知白名单解锁 —— 最小 LSPosed 模块。
 | `system`（system_server） | `com.android.server.notification.VivoNotificationManagerServiceImpl.isInLiveupdateWhiteList(String)` |
 | `com.vivo.systemuiplugin`（主进程与 `:island`）、`com.android.systemui` | `com.vivo.systemuiplugin.common.whitelist.LiveUpdateWhitelistHelper.isInWhitelist(String)`，失败时回退 `VivoSuperXNotificationPolicy.isInLiveUpdateWhitelist(String)` |
 | `com.vivo.systemuiplugin` / 设置进程 | `com.vivo.systemui.statusbar.notification.settings.utils.VIvoNotificationSettingUtils.isInLiveUpdateWhitelist(String)`（让「显示实时活动」开关可用） |
+| `com.vivo.assistant` | `com.vivo.cardplugin.obfuscated.us2.a()`（`LiveUpdateWhitelistReader`）：只在返回的白名单集合中追加 Bugaoshan release/debug 包名，让「设置 → 原子通知 → 应用提醒」显示已安装的 Bugaoshan 入口；不修改系统设置、不注入其他应用 |
 | SystemUI 插件 | 兜底：`SuperXUtils.shouldLiveUpdateConvertToIsland`、`SuperXTemplateUtils.isLiveNotification`（部分版本直接读白名单缓存） |
 | SystemUI 插件 | `SuperXTemplateUtils.isPromotedCustomStyle(StatusBarNotification)`（见下） |
 
@@ -66,6 +70,7 @@ system_server 会正常给它打上 `PROMOTED_ONGOING`，但转换判定仍为 f
    - `com.android.systemui`（系统界面）
    - `com.vivo.systemuiplugin`（vivo 系统界面插件）
    - `com.android.settings`（设置，用于解锁「显示实时活动」开关）
+   - `com.vivo.assistant`（让 Bugaoshan 出现在「原子通知 → 应用提醒」列表）
 4. 重启手机或重启 SystemUI / 相关进程。
 
 ## 以 Bugaoshan 为例启用

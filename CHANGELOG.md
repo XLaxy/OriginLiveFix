@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- 新增 `com.vivo.assistant` 最小作用域 Hook：`LiveUpdateWhitelistReader.a()` 返回的白名单集合
+  追加上 Bugaoshan release/debug 包名，使已安装的 Bugaoshan 出现在「设置 → 原子通知 → 应用提醒」
+  列表中，点击后进入系统自带的「显示实时活动」开关页。
+- 不修改系统全局 `Settings.Secure.liveupdate_whitelist_pkgs`，不遍历或注入其它应用；
+  未安装的包由页面自身的 installed 过滤忽略。
+- 版本更新（versionCode 4）；作用域新增 `com.vivo.assistant`，其余原有 Hook 保持不变。
+
 ## 1.0.2
 
 - 版本更新（versionCode 3），仅安装到主用户 0；文档补充多用户设备的安全安装与核对方式。
